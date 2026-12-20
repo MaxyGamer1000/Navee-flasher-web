@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NAVEE ST5 Max Flasher</title>
+<style>
+  :root {
+    --bg-color: #0d0f12;
+    --card-bg: #161b22;
+    --border-color: #30363d;
+    --text-color: #c9d1d9;
+    --heading-color: #f0f6fc;
+    --accent-color: #238636;
+    --accent-hover: #2ea043;
+    --warn-color: #da3633;
+    --btn-neutral: #21262d;
+    --btn-neutral-hover: #30363d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    margin: 0;
+    padding: 16px;
+  }
+  .wrap { max-width: 700px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  h1 { font-size: 1.2rem; margin: 0; color: var(--heading-color); }
+  .status {
+    font-size: 0.8rem; padding: 4px 10px; border-radius: 20px;
+    background: #333; color: #fff; font-weight: bold;
+  }
+  .status[data-state="connected"] { background: #238636; }
+  .status[data-state="connecting"] { background: #d29922; }
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .section-title {
+    font-size: 0.85rem;
+    font-weight: bold;
+    margin-bottom: 10px;
+    color: var(--heading-color);
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 4px;
+  }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+  .checkbox-label {
+    font-size: 0.82rem;
+    color: var(--text-color);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+  }
+  input[type="file"], select {
+    flex: 1;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-color);
+    color: var(--text-color);
+    font-family: monospace;
+    font-size: 0.85rem;
+  }
+  button {
+    padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border-color); font-weight: bold;
+    cursor: pointer; background: var(--btn-neutral); color: var(--text-color); transition: all 0.2s ease;
+    font-size: 0.85rem;
+  }
+  button:hover:not(:disabled) { background: var(--btn-neutral-hover); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #btn-conn { background: var(--accent-color); color: #fff; border: none; width: 100%; }
+  #btn-conn:hover:not(:disabled) { background: var(--accent-hover); }
+  #btn-flash { background: #1f6feb; color: #fff; border-color: #388bfd; flex: 1; }
+  #btn-abort { background: var(--warn-color); color: #fff; border-color: #f85149; }
+  .meta { font-size: 0.8rem; color: #8b949e; font-family: monospace; word-break: break-all; }
+  .progress-wrap {
+    width: 100%; height: 14px; background: #000; border: 1px solid var(--border-color);
+    border-radius: 7px; overflow: hidden; margin: 10px 0 6px;
+  }
+  .progress-bar { height: 100%; width: 0%; background: #238636; transition: width 0.1s linear; }
+  pre#console {
+    background: #000; color: #39ff14; padding: 12px; border-radius: 6px;
+    font-size: 0.8rem; height: 240px; overflow-y: auto; white-space: pre-wrap;
+    font-family: monospace; border: 1px solid var(--border-color); margin: 0;
+  }
+  .rx-text { color: #00ffff; }
+  .tx-text { color: #ff00ff; }
+  .sys-text { color: #8b949e; }
+  .err-text { color: #ff4d4d; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>NAVEE ST5 Max Flasher</h1>
+    <span class="status" id="status" data-state="disconnected">Disconnected</span>
+  </header>
+
+  <!-- BLE CONNECTION (1:1 aus index.html) -->
+  <div class="card">
+    <div class="row" style="margin-bottom:0;">
+      <button id="btn-conn">Search &amp; Connect Scooter</button>
+    </div>
+    <div class="row" style="margin-top: 8px; margin-bottom:0;">
+      <label class="checkbox-label">
+        <input type="checkbox" id="chk-all-devices">
+        Show all Bluetooth devices (ignore "NAVEE" filter)
+      </label>
+    </div>
+    <div class="row" style="margin-top: 6px; margin-bottom:0;">
+      <span class="meta" id="dev-info">No device selected</span>
+    </div>
+  </div>
+
+  <!-- FIRMWARE FLASHER -->
+  <div class="card">
+    <div class="section-title">Firmware Flasher</div>
+    <div class="row">
+      <input type="file" id="fw-file" accept=".bin,.zip,.fw,.hex">
+    </div>
+    <div class="row">
+      <label class="meta" for="chunk-size">Chunk:</label>
+      <select id="chunk-size">
+        <option value="64">64 Bytes</option>
+        <option value="128" selected>128 Bytes</option>
+        <option value="256">256 Bytes</option>
+      </select>
+      <label class="checkbox-label">
+        <input type="checkbox" id="chk-dry-run" checked>
+        Dry-Run (nur simulieren, nicht auf TX schreiben)
+      </label>
+    </div>
+    <div class="meta" id="fw-meta">Keine Firmware geladen.</div>
+
+    <div class="progress-wrap">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <div class="meta" id="progress-text">0% (0 / 0 Bytes)</div>
+
+    <div class="row" style="margin-top: 10px; margin-bottom: 0;">
+      <button id="btn-flash" disabled>Start Flash</button>
+      <button id="btn-abort" disabled>Abort</button>
+    </div>
+  </div>
+
+  <!-- LOG -->
+  <div class="card" style="padding: 8px;">
+    <div class="row" style="justify-content: space-between; padding: 0 4px 6px 4px; margin-bottom: 0;">
+      <span style="font-size: 0.85rem; font-weight: bold;">Live Log</span>
+      <button id="btn-clear" style="padding: 4px 8px; font-size: 0.75rem;">Clear</button>
+    </div>
+    <pre id="console">[SYS] Ready. Click 'Search &amp; Connect Scooter'...</pre>
+  </div>
+</div>
+
+<script>
+let gattServer = null;
+let txChar = null;
+let rxChars = [];
+let fwBytes = null;
+let abortFlash = false;
+let isFlashing = false;
+
+const btnConn = document.getElementById('btn-conn');
+const btnClear = document.getElementById('btn-clear');
+const btnFlash = document.getElementById('btn-flash');
+const btnAbort = document.getElementById('btn-abort');
+const statusEl = document.getElementById('status');
+const devInfo = document.getElementById('dev-info');
+const consoleEl = document.getElementById('console');
+const chkAllDevices = document.getElementById('chk-all-devices');
+const chkDryRun = document.getElementById('chk-dry-run');
+const chunkSizeEl = document.getElementById('chunk-size');
+const fwFileEl = document.getElementById('fw-file');
+const fwMetaEl = document.getElementById('fw-meta');
+const progressBar = document.getElementById('progress-bar');
+const progressText = document.getElementById('progress-text');
+
+function log(msg, type = 'sys') {
+  const time = new Date().toLocaleTimeString();
+  const span = document.createElement('span');
+  span.className = `${type}-text`;
+  span.textContent = `\n[${time}] ${msg}`;
+  consoleEl.appendChild(span);
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+btnClear.onclick = () => { consoleEl.textContent = '[SYS] Log cleared.'; };
+
+// BLE Connection Logik 1:1 aus index.html
+btnConn.onclick = async () => {
+  if (gattServer && gattServer.connected) {
+    gattServer.disconnect();
+    disconnectUI();
+    return;
+  }
+
+  if (!navigator.bluetooth) {
+    alert("Web Bluetooth is not supported. Please use Bluefy (iOS) or Chrome (Android/PC)!");
+    return;
+  }
+
+  try {
+    const showAll = chkAllDevices.checked;
+    log(`Scanning for Bluetooth LE devices (${showAll ? 'All devices' : 'NAVEE filter active'})...`, "sys");
+    statusEl.textContent = "Scanning...";
+    statusEl.setAttribute('data-state', 'connecting');
+
+    const requestOptions = {
+      optionalServices: [
+        '0000fe01-0000-1000-8000-00805f9b34fb',
+        '0000e0ff-0000-1000-8000-00805f9b34fb',
+        '00001800-0000-1000-8000-00805f9b34fb',
+        '0000180a-0000-1000-8000-00805f9b34fb'
+      ]
+    };
+
+    if (showAll) {
+      requestOptions.acceptAllDevices = true;
+    } else {
+      requestOptions.filters = [{ namePrefix: 'NAVEE' }];
+    }
+
+    const device = await navigator.bluetooth.requestDevice(requestOptions);
+
+    devInfo.textContent = `Device: ${device.name || 'Unnamed'} (${device.id})`;
+    log(`Connecting to: ${device.name || 'Unnamed'}...`, "sys");
+
+    gattServer = await device.gatt.connect();
+    log("GATT Server connected! Fetching services...", "sys");
+
+    const services = await gattServer.getPrimaryServices();
+    log(`Found ${services.length} services.`, "sys");
+
+    txChar = null;
+    rxChars = [];
+
+    for (const service of services) {
+      log(`Service: ${service.uuid}`, "sys");
+      try {
+        const characteristics = await service.getCharacteristics();
+        for (const c of characteristics) {
+          const props = [];
+          if (c.properties.write) props.push('WRITE');
+          if (c.properties.writeWithoutResponse) props.push('WRITE_NO_RESP');
+          if (c.properties.notify) props.push('NOTIFY');
+          if (c.properties.indicate) props.push('INDICATE');
+          if (c.properties.read) props.push('READ');
+
+          log(` -> Char: ${c.uuid} [${props.join(', ')}]`, "sys");
+
+          if ((c.properties.write || c.properties.writeWithoutResponse) && !txChar) {
+            txChar = c;
+            log(`    [+] Selected as TX channel`, "tx");
+          }
+
+          if (c.properties.notify || c.properties.indicate) {
+            try {
+              await c.startNotifications();
+              c.addEventListener('characteristicvaluechanged', handleRX);
+              rxChars.push(c);
+              log(`    [+] RX channel active`, "rx");
+            } catch (e) {
+              log(`    [-] Notify error: ${e.message}`, "err");
+            }
+          }
+        }
+      } catch (e) {
+        log(`Error getting characteristics: ${e.message}`, "err");
+      }
+    }
+
+    if (!txChar) {
+      log("WARNING: No writable TX channel found!", "err");
+    }
+
+    connectUI();
+  } catch (err) {
+    log(`Connection error: ${err.message}`, "err");
+    disconnectUI();
+  }
+};
+
+function handleRX(event) {
+  const buf = new Uint8Array(event.target.value.buffer);
+  const hex = Array.from(buf).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  log(`RX <- ${hex}`, "rx");
+}
+
+fwFileEl.onchange = async () => {
+  const file = fwFileEl.files && fwFileEl.files[0];
+  if (!file) {
+    fwBytes = null;
+    fwMetaEl.textContent = "Keine Firmware geladen.";
+    updateFlashButton();
+    return;
+  }
+
+  const buf = await file.arrayBuffer();
+  fwBytes = new Uint8Array(buf);
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const shaHex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+  fwMetaEl.textContent = `${file.name} | ${fwBytes.length} Bytes | SHA-256: ${shaHex.slice(0, 16)}…`;
+  log(`Firmware geladen: ${file.name} (${fwBytes.length} Bytes)`, "sys");
+  setProgress(0, fwBytes.length);
+  updateFlashButton();
+};
+
+function setProgress(sent, total) {
+  const pct = total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 0;
+  progressBar.style.width = `${pct}%`;
+  progressText.textContent = `${pct}% (${sent} / ${total} Bytes)`;
+}
+
+function updateFlashButton() {
+  const connected = !!(gattServer && gattServer.connected);
+  const dryRun = chkDryRun.checked;
+  btnFlash.disabled = isFlashing || !fwBytes || (!connected && !dryRun);
+}
+
+chkDryRun.onchange = updateFlashButton;
+
+btnAbort.onclick = () => {
+  if (isFlashing) {
+    abortFlash = true;
+    log("Flash-Abbruch angefordert...", "err");
+  }
+};
+
+btnFlash.onclick = async () => {
+  if (!fwBytes || isFlashing) return;
+
+  const dryRun = chkDryRun.checked;
+  const chunkSize = parseInt(chunkSizeEl.value, 10) || 128;
+
+  if (!dryRun && !txChar) {
+    log("Fehler: Kein schreibbarer TX-Kanal gefunden.", "err");
+    return;
+  }
+
+  if (!dryRun) {
+    const ok = confirm(`Echten Flash-Transfer (${fwBytes.length} Bytes) an TX-Kanal starten?`);
+    if (!ok) return;
+  }
+
+  isFlashing = true;
+  abortFlash = false;
+  btnAbort.disabled = false;
+  updateFlashButton();
+
+  log(`Starte Flash (${dryRun ? 'DRY-RUN' : 'LIVE'}), Chunk=${chunkSize}B...`, "sys");
+
+  let offset = 0;
+  try {
+    while (offset < fwBytes.length) {
+      if (abortFlash) {
+        log("Flash abgebrochen.", "err");
+        break;
+      }
+
+      const chunk = fwBytes.slice(offset, offset + chunkSize);
+
+      if (!dryRun) {
+        if (txChar.properties.writeWithoutResponse) {
+          await txChar.writeValueWithoutResponse(chunk);
+        } else {
+          await txChar.writeValue(chunk);
+        }
+      } else {
+        await new Promise(r => setTimeout(r, 15));
+      }
+
+      offset += chunk.length;
+      setProgress(offset, fwBytes.length);
+    }
+
+    if (!abortFlash) {
+      log(`Flash ${dryRun ? 'Simulation ' : ''}abgeschlossen (${offset} Bytes).`, "sys");
+    }
+  } catch (err) {
+    log(`Flash-Fehler bei Offset ${offset}: ${err.message}`, "err");
+  } finally {
+    isFlashing = false;
+    abortFlash = false;
+    btnAbort.disabled = true;
+    updateFlashButton();
+  }
+};
+
+function connectUI() {
+  statusEl.textContent = "Connected";
+  statusEl.setAttribute('data-state', 'connected');
+  btnConn.textContent = "Disconnect";
+  btnConn.style.background = "var(--warn-color)";
+  chkAllDevices.disabled = true;
+  updateFlashButton();
+}
+
+function disconnectUI() {
+  statusEl.textContent = "Disconnected";
+  statusEl.setAttribute('data-state', 'disconnected');
+  btnConn.textContent = "Search & Connect Scooter";
+  btnConn.style.background = "var(--accent-color)";
+  chkAllDevices.disabled = false;
+  devInfo.textContent = "No device selected";
+  log("Disconnected.", "sys");
+  updateFlashButton();
+}
+</script>
+</body>
+</html>
